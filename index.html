@@ -536,6 +536,17 @@ function fijarMensaje(t) {
   if (refMensaje) refMensaje.lastChild.textContent = t;
 }
 
+// Sortea el siguiente premio: pide su ronda de drand (si quedan papelitos), recalcula y actualiza el link.
+async function sortearUno(avisar) {
+  const previas = aRondas(estado.resultados);
+  const hayPapelitos = estado.resultados.reduce((a, r) => a + (r.ganador >= 0 ? 1 : 0), 0)
+    < estado.config.participantes.reduce((a, p) => a + p.chances, 0);
+  let nueva = null;
+  if (hayPapelitos) nueva = await drand.siguienteRonda(avisar);
+  estado.resultados = await reproducir(estado.config, estado.huella, [...previas, nueva]);
+  await actualizarLink();
+}
+
 async function sacarPremio() {
   if (estado.pantalla !== 'sorteo' || estado.ocupado) return;
   const k = estado.resultados.length;
@@ -543,19 +554,41 @@ async function sacarPremio() {
   estado.ocupado = true; estado.error = ''; estado.mensaje = 'Consultando drand…';
   mostrarSorteo();
   try {
-    const previas = aRondas(estado.resultados);
-    const hayPapelitos = estado.resultados.reduce((a, r) => a + (r.ganador >= 0 ? 1 : 0), 0)
-      < estado.config.participantes.reduce((a, p) => a + p.chances, 0);
-    let nueva = null;
-    if (hayPapelitos) nueva = await drand.siguienteRonda(p => fijarMensaje(textoProgreso(p)));
-    estado.resultados = await reproducir(estado.config, estado.huella, [...previas, nueva]);
-    await actualizarLink();
+    await sortearUno(p => fijarMensaje(textoProgreso(p)));
   } catch (e) {
     estado.error = e.message || String(e);
   } finally {
     estado.ocupado = false;
     mostrarSorteo();
   }
+}
+
+// Sortea todos los premios que faltan, uno atrás del otro (cada uno con su propia ronda de drand).
+async function sacarTodos() {
+  if (estado.pantalla !== 'sorteo' || estado.ocupado) return;
+  const n = estado.config.premios.length, faltan = n - estado.resultados.length;
+  if (faltan < 1) return;
+  if (!confirm('¿Sortear los ' + faltan + ' premios que faltan, uno atrás del otro?\n\nCada premio espera su ronda de drand (unos 3 a 6 segundos por premio).')) return;
+  estado.ocupado = true; estado.lote = true; estado.detener = false; estado.error = '';
+  try {
+    while (estado.resultados.length < n && !estado.detener) {
+      const prefijo = 'Premio ' + (estado.resultados.length + 1) + ' de ' + n + ': ';
+      estado.mensaje = prefijo + 'consultando drand…';
+      mostrarSorteo();
+      await sortearUno(p => fijarMensaje(prefijo + textoProgreso(p).replace(/^./, c => c.toLowerCase())));
+    }
+  } catch (e) {
+    estado.error = e.message || String(e);
+  } finally {
+    estado.ocupado = false; estado.lote = false; estado.detener = false;
+    mostrarSorteo();
+  }
+}
+
+function detenerLote(e) {
+  estado.detener = true;
+  e.currentTarget.disabled = true;
+  e.currentTarget.textContent = 'Deteniendo…';
 }
 
 function nombreGanador(i) { return i >= 0 ? estado.config.participantes[i].nombre : null; }
@@ -573,9 +606,14 @@ function mostrarSorteo() {
     h('p', { class: 'etiqueta' }, terminado ? 'Sorteo terminado' : 'Premio ' + (k + 1) + ' de ' + n),
     h('h2', { class: 'premio' }, terminado ? '¡Gracias por participar!' : config.premios[k]),
     estado.ocupado ? refMensaje : null,
+    estado.ocupado && estado.lote ? h('div', { class: 'acciones' },
+      h('button', { class: 'btn', type: 'button', id: 'detener', onclick: detenerLote, disabled: estado.detener },
+        estado.detener ? 'Deteniendo…' : 'Detener')) : null,
     !estado.ocupado && !terminado ? h('div', { class: 'acciones' },
       h('button', { class: 'btn primario grande', type: 'button', id: 'sacar', onclick: sacarPremio }, 'Sacar premio'),
       h('span', { class: 'info' }, 'o barra espaciadora')) : null,
+    !estado.ocupado && n - k >= 2 ? h('div', { class: 'acciones' },
+      h('button', { class: 'btn', type: 'button', id: 'sacar-todos', onclick: sacarTodos }, 'Sortear los ' + (n - k) + ' que faltan')) : null,
     estado.error ? h('div', { class: 'panel err', role: 'alert' }, h('strong', null, 'No se pudo sacar el premio. '), estado.error, ' Podés volver a intentarlo.') : null,
     ultimo && !estado.ocupado ? h('div', { class: 'ganador' },
       h('p', { class: 'etiqueta' }, 'Premio ' + k + ': ' + config.premios[k - 1]),

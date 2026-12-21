@@ -11,4 +11,8 @@ App web de sorteos por chances para un vivo por Google Meet. Plan vigente: `docs
 
 ## Estado
 
-Plan validado. Todavía no hay código.
+Plan validado. Primera versión programada (sin dependencias):
+
+- `index.html`: la app completa. El núcleo (parseo, hash, azar, drand, link) está arriba del `<script>` y se expone como `window.Sorteo`; con `?lib` en la URL no arranca la interfaz (así lo usa `tests.html`).
+- `tests.html`: pruebas del núcleo en el navegador (abrir la página publicada; no sirve desde un archivo local porque usa un iframe).
+- Pendiente de probar en GitHub Pages con drand real: CORS, `CompressionStream` y Web Share en el Chrome de la tablet, y cómo se ve en Google Meet.

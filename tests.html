@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pruebas del sorteo</title>
+<style>
+  body { margin: 0; padding: 16px; font: 16px/1.45 system-ui, sans-serif; background: #0e1124; color: #f3f5ff; }
+  h1 { margin: 0 0 8px; font-size: 1.4rem; }
+  #resumen { font-weight: 800; padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; background: #2c3566; }
+  #resumen.ok { background: #14532d; } #resumen.mal { background: #7f1d1d; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  li { padding: 6px 10px; border-radius: 8px; background: #171c3a; }
+  li.ok::before { content: "✓ "; color: #5eead4; font-weight: 800; }
+  li.mal { background: #4a1d1d; } li.mal::before { content: "✗ "; color: #ff7b7b; font-weight: 800; }
+  .det { display: block; color: #ffb3b3; font-size: .9rem; margin-top: 2px; white-space: pre-wrap; }
+  iframe { display: none; }
+</style>
+</head>
+<body>
+<h1>Pruebas del sorteo</h1>
+<div id="resumen">Corriendo…</div>
+<ul id="lista"></ul>
+<iframe id="lib" src="index.html?lib" title="núcleo"></iframe>
+
+<script>
+'use strict';
+const pruebas = [];
+const prueba = (nombre, fn) => pruebas.push([nombre, fn]);
+const igual = (a, b, msg) => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg ? msg + ': ' : '') + 'esperado ' + JSON.stringify(b) + ' pero fue ' + JSON.stringify(a));
+};
+const cierto = (c, msg) => { if (!c) throw new Error(msg || 'la condición es falsa'); };
+async function falla(promesa, patron) {
+  try { await promesa; } catch (e) { if (patron && !patron.test(e.message)) throw new Error('error inesperado: ' + e.message); return; }
+  throw new Error('tendría que haber fallado');
+}
+
+const HEX_A = 'ab'.repeat(32);
+const CONFIG_BASE = { titulo: 'Sorteo de prueba', premios: ['Premio A', 'Premio B'],
+  participantes: [{ nombre: 'Ana', chances: 2 }, { nombre: 'Beto', chances: 1 }, { nombre: 'Carla', chances: 3 }] };
+
+function definir(S) {
+
+  /* ---------- hash ---------- */
+  prueba('SHA-256 de "abc" coincide con el vector oficial', async () => {
+    igual(await S.sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  });
+  prueba('SHA-256 de texto vacío coincide con el vector oficial', async () => {
+    igual(await S.sha256Hex(''), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+  });
+
+  /* ---------- parseo ---------- */
+  prueba('premios: ignora líneas vacías y espacios, respeta el orden', () => {
+    igual(S.parsearPremios('  Uno \n\n Dos\r\nTres  \n'), ['Uno', 'Dos', 'Tres']);
+  });
+  prueba('participantes: nombre;chances básico y sin chances = 1', () => {
+    const r = S.parsearParticipantes('Ana;3\nBeto\nCarla ; 2');
+    igual(r.participantes, [{ nombre: 'Ana', chances: 3 }, { nombre: 'Beto', chances: 1 }, { nombre: 'Carla', chances: 2 }]);
+    igual(r.errores, []);
+  });
+  prueba('participantes: un nombre repetido suma chances y conserva el orden de la primera aparición', () => {
+    const r = S.parsearParticipantes('Ana;1\nBeto;2\nAna;4\n  Ana  ;1');
+    igual(r.participantes, [{ nombre: 'Ana', chances: 6 }, { nombre: 'Beto', chances: 2 }]);
+    igual(r.sumados.map(s => s.nombre), ['Ana']);
+  });
+  prueba('participantes: avisa nombres que difieren solo en mayúsculas/tildes y NO los junta', () => {
+    const r = S.parsearParticipantes('Juan Pérez;1\njuan perez;2\nOtra;1');
+    igual(r.participantes.length, 3);
+    igual(r.parecidos, [['Juan Pérez', 'juan perez']]);
+  });
+  prueba('participantes: chances no enteras, menores a 1, no numéricas o sin nombre dan error con su línea', () => {
+    const r = S.parsearParticipantes('Ana;2.5\nBeto;0\nCarla;abc\n;3\nDiego;2,5\nEva;1,0\nOk;2');
+    igual(r.errores.map(e => e.linea), [1, 2, 3, 4, 5]);
+    igual(r.participantes, [{ nombre: 'Eva', chances: 1 }, { nombre: 'Ok', chances: 2 }]);
+  });
+  prueba('participantes: acepta tabulador (pegado desde planilla) y ; en el nombre usa el último', () => {
+    const r = S.parsearParticipantes('Ana\t3\nLópez; Juan;2');
+    igual(r.participantes, [{ nombre: 'Ana', chances: 3 }, { nombre: 'López; Juan', chances: 2 }]);
+  });
+  prueba('participantes: respeta el máximo de chances por persona', () => {
+    const r = S.parsearParticipantes('Ana;' + (S.MAX_CHANCES + 1));
+    igual(r.errores.length, 1);
+  });
+
+  /* ---------- huella ---------- */
+  prueba('huella: coincide con el valor calculado aparte en Python', async () => {
+    igual(await S.huellaConfig(CONFIG_BASE), 'f1232970a313373296f85d825b3835a1555852d2c0a1f0903aba1b24e8a9abee');
+  });
+  prueba('huella: cambia si cambia cualquier dato (título, premio, nombre, chances, orden)', async () => {
+    const base = await S.huellaConfig(CONFIG_BASE);
+    const variantes = [
+      { ...CONFIG_BASE, titulo: 'Otro' },
+      { ...CONFIG_BASE, premios: ['Premio A', 'Premio C'] },
+      { ...CONFIG_BASE, premios: ['Premio B', 'Premio A'] },
+      { ...CONFIG_BASE, participantes: [{ nombre: 'Ana', chances: 3 }, ...CONFIG_BASE.participantes.slice(1)] },
+      { ...CONFIG_BASE, participantes: [{ nombre: 'Anna', chances: 2 }, ...CONFIG_BASE.participantes.slice(1)] },
+      { ...CONFIG_BASE, participantes: [...CONFIG_BASE.participantes].reverse() },
+    ];
+    for (const v of variantes) cierto(await S.huellaConfig(v) !== base, 'la huella no cambió para ' + JSON.stringify(v));
+  });
+
+  /* ---------- azar ---------- */
+  prueba('semilla: SHA-256("sorteo-simple-v1" + huella + premio + valor) coincide con Python', async () => {
+    const h = await S.huellaConfig(CONFIG_BASE);
+    igual(await S.semillaPremio(h, 1, HEX_A), 'abc32bf5de3e4b09ce3bf915692cde385af469675cc27c9eb78113e19b68fc2d');
+    igual(await S.semillaPremio(h, 2, HEX_A), '1ea16ce9ad7df05fa1d1ef7814f54711597636b105ce2293875ea78789562dac');
+  });
+  prueba('entero al azar: siempre en [0, n), determinístico y n=1 da 0', async () => {
+    for (const n of [1, 2, 3, 7, 110, 1000003]) {
+      for (let i = 0; i < 40; i++) {
+        const v = await S.enteroAleatorio('semilla' + i, n);
+        cierto(Number.isInteger(v) && v >= 0 && v < n, 'fuera de rango: ' + v + ' con n=' + n);
+        igual(await S.enteroAleatorio('semilla' + i, n), v, 'no determinístico');
+      }
+    }
+    igual(await S.enteroAleatorio('x', 1), 0);
+  });
+  prueba('entero al azar: rechaza n inválido', async () => {
+    for (const n of [0, -1, 1.5, NaN, 2 ** 48 + 1]) await falla(S.enteroAleatorio('x', n), /fuera de rango/);
+  });
+  prueba('entero al azar: con n grande hay rechazos y el resultado sigue en rango', async () => {
+    const n = 2 ** 47 + 1;          // se descarta ~la mitad de los intentos
+    let conRechazo = 0;
+    for (let i = 0; i < 60; i++) {
+      const flujo = { contador: 0 };
+      const v = await S.enteroAleatorio('rechazo' + i, n, flujo);
+      cierto(v >= 0 && v < n);
+      if (flujo.contador > 1) conRechazo++;
+    }
+    cierto(conRechazo > 5, 'no se vio ningún rechazo; el muestreo por rechazo no se ejercitó (' + conRechazo + ')');
+  });
+  prueba('entero al azar: reparto parejo entre 3 valores (6000 muestras, ±8%)', async () => {
+    const cuenta = [0, 0, 0];
+    for (let i = 0; i < 6000; i++) cuenta[await S.enteroAleatorio('u' + i, 3)]++;
+    for (const c of cuenta) cierto(Math.abs(c - 2000) < 160, 'reparto desparejo: ' + cuenta);
+  });
+  prueba('ganador: reparto proporcional a las chances ([1,3] -> ~25% / ~75%)', async () => {
+    const cuenta = [0, 0];
+    for (let i = 0; i < 4000; i++) cuenta[await S.elegirGanador([1, 3], 'p' + i)]++;
+    cierto(Math.abs(cuenta[0] - 1000) < 120, 'reparto: ' + cuenta);
+  });
+  prueba('ganador: nunca sale quien tiene 0 chances; bolsa vacía devuelve -1', async () => {
+    for (let i = 0; i < 300; i++) igual(await S.elegirGanador([0, 5, 0], 'z' + i), 1);
+    igual(await S.elegirGanador([0, 0], 's'), -1);
+    igual(await S.elegirGanador([], 's'), -1);
+  });
+  prueba('ganador: con una sola chance en la bolsa siempre sale esa persona', async () => {
+    for (let i = 0; i < 100; i++) igual(await S.elegirGanador([0, 0, 1, 0], 'k' + i), 2);
+  });
+
+  /* ---------- sorteo completo ---------- */
+  prueba('sorteo: resultado de referencia (calculado aparte en Python)', async () => {
+    const h = await S.huellaConfig(CONFIG_BASE);
+    const r = await S.reproducir(CONFIG_BASE, h, [{ ronda: 1, valor: HEX_A }, { ronda: 2, valor: HEX_A }]);
+    igual(r.map(x => x.ganador), [0, 1]);
+  });
+  prueba('sorteo: sin reposición — nadie gana más veces que sus chances y se agota la bolsa', async () => {
+    const config = { titulo: 'T', premios: Array.from({ length: 8 }, (_, i) => 'P' + i),
+      participantes: [{ nombre: 'A', chances: 3 }, { nombre: 'B', chances: 1 }, { nombre: 'C', chances: 2 }] };
+    for (let intento = 0; intento < 30; intento++) {
+      const h = await S.huellaConfig(config);
+      const rondas = config.premios.map((_, k) => ({ ronda: k + 1, valor: (intento.toString(16).padStart(2, '0') + k.toString(16).padStart(2, '0')).repeat(16) }));
+      const aTodos = rondas.slice();
+      const r = await S.reproducir(config, h, aTodos.slice(0, 6));      // 6 papelitos = 6 premios
+      const veces = [0, 0, 0];
+      for (const x of r) { cierto(x.ganador >= 0, 'faltó ganador'); veces[x.ganador]++; }
+      igual(veces, [3, 1, 2], 'cada uno tiene que ganar exactamente sus chances');
+      // Premios 7 y 8: la bolsa ya está vacía -> sin ganador y sin ronda de drand
+      const r2 = await S.reproducir(config, h, [...aTodos.slice(0, 6), null, null]);
+      igual(r2.slice(6).map(x => x.ganador), [-1, -1]);
+      igual(r2.slice(6).map(x => x.ronda), [null, null]);
+    }
+  });
+  prueba('sorteo: el mismo link reproduce siempre el mismo resultado; otro valor de drand lo cambia', async () => {
+    const config = { titulo: 'T', premios: ['1', '2', '3', '4'], participantes: Array.from({ length: 40 }, (_, i) => ({ nombre: 'N' + i, chances: 1 + i % 3 })) };
+    const h = await S.huellaConfig(config);
+    const rondas = [1, 2, 3, 4].map(n => ({ ronda: n, valor: String(n).repeat(64).slice(0, 64) }));
+    const a = await S.reproducir(config, h, rondas), b = await S.reproducir(config, h, rondas);
+    igual(a, b);
+    const otras = rondas.map(x => ({ ...x, valor: 'f'.repeat(64) }));
+    cierto(JSON.stringify((await S.reproducir(config, h, otras)).map(x => x.ganador)) !== JSON.stringify(a.map(x => x.ganador)), 'con otro valor dio lo mismo');
+  });
+  prueba('sorteo: link con premio sin ronda cuando hay papelitos es inválido', async () => {
+    const h = await S.huellaConfig(CONFIG_BASE);
+    await falla(S.reproducir(CONFIG_BASE, h, [null]), /sin ronda/);
+    await falla(S.reproducir(CONFIG_BASE, h, [null, null, null]), /más resultados/);
+  });
+
+  /* ---------- drand ---------- */
+  const GENESIS = 1692803367, PERIODO = 3;
+  prueba('drand: ronda vigente en cada instante (quicknet, 3 s)', () => {
+    igual(S.rondaActual(GENESIS, GENESIS, PERIODO), 1);
+    igual(S.rondaActual(GENESIS + 2.999, GENESIS, PERIODO), 1);
+    igual(S.rondaActual(GENESIS + 3, GENESIS, PERIODO), 2);
+    igual(S.rondaActual(GENESIS + 3 * 100 + 1, GENESIS, PERIODO), 101);
+  });
+
+  // Servidor falso: reloj controlado, dormir() avanza el reloj.
+  function mundo({ t, caidos = [], infoMala = [], latest = 101, tardaSeg = 0 }) {
+    const reloj = { t };
+    const llamadas = [];
+    const info = { hash: S.CADENA, period: PERIODO, genesis_time: GENESIS, schemeID: S.ESQUEMA };
+    const valor = 'cd'.repeat(32);
+    const pedirJSON = async url => {
+      llamadas.push(url);
+      const origen = S.SERVIDORES.find(s => url.startsWith(s));
+      if (caidos.includes(origen)) throw new Error('servidor caído');
+      const ruta = url.slice((origen + '/' + S.CADENA).length);
+      if (ruta === '/info') return infoMala.includes(origen) ? { ...info, hash: '00'.repeat(32) } : info;
+      if (ruta === '/public/latest') return { round: latest, randomness: 'ee'.repeat(32) };
+      const m = ruta.match(/^\/public\/(\d+)$/);
+      const r = Number(m[1]);
+      if (reloj.t < GENESIS + (r - 1) * PERIODO + tardaSeg) { const e = new Error('HTTP 404'); e.status = 404; throw e; }
+      return { round: r, randomness: valor.toUpperCase() };
+    };
+    const drand = S.crearDrand({ pedirJSON, ahora: () => reloj.t, dormir: async ms => { reloj.t += ms / 1000; } });
+    return { drand, reloj, llamadas, valor };
+  }
+  prueba('drand: toma la primera ronda publicada DESPUÉS del clic (ronda actual + 1) y espera a que salga', async () => {
+    const m = mundo({ t: GENESIS + 3 * 100 + 1 });             // ronda vigente = 101 -> objetivo 102
+    const avisos = [];
+    const r = await m.drand.siguienteRonda(a => avisos.push(a.fase));
+    igual(r.ronda, 102);
+    igual(r.valor, m.valor, 'el valor se normaliza a minúsculas');
+    cierto(m.reloj.t >= GENESIS + 3 * 101, 'devolvió antes de que se publicara la ronda');
+    cierto(avisos.includes('esperando'));
+  });
+  prueba('drand: si la ronda tarda unos segundos en aparecer, reintenta', async () => {
+    const m = mundo({ t: GENESIS + 3 * 100 + 1, tardaSeg: 5 });
+    igual((await m.drand.siguienteRonda()).ronda, 102);
+  });
+  prueba('drand: si el primer servidor falla, usa el siguiente', async () => {
+    const m = mundo({ t: GENESIS + 3 * 100 + 1, caidos: [S.SERVIDORES[0], S.SERVIDORES[1]] });
+    igual((await m.drand.siguienteRonda()).ronda, 102);
+    cierto(m.llamadas.some(u => u.startsWith(S.SERVIDORES[2])));
+  });
+  prueba('drand: rechaza una cadena que no es quicknet y prueba con otro servidor', async () => {
+    const m = mundo({ t: GENESIS + 3 * 100 + 1, infoMala: [S.SERVIDORES[0]] });
+    igual((await m.drand.siguienteRonda()).ronda, 102);
+  });
+  prueba('drand: si todos los servidores fallan, da error', async () => {
+    const m = mundo({ t: GENESIS + 3 * 100 + 1, caidos: S.SERVIDORES });
+    await falla(m.drand.siguienteRonda(), /caído/);
+  });
+  prueba('drand: detecta reloj desfasado (más de 2 rondas de diferencia con drand)', async () => {
+    const m = mundo({ t: GENESIS + 3 * 100 + 1, latest: 101 + 50 });
+    await falla(m.drand.siguienteRonda(), /reloj/);
+  });
+  prueba('drand: si la ronda nunca aparece, termina con error (no queda colgado)', async () => {
+    const m = mundo({ t: GENESIS + 3 * 100 + 1, tardaSeg: 1e6 });
+    await falla(m.drand.siguienteRonda(), /no publicó/);
+  });
+
+  /* ---------- link ---------- */
+  prueba('link: ida y vuelta conserva título, premios, participantes (con tildes/emoji) y rondas', async () => {
+    const config = { titulo: 'Sorteo ñandú 🎉', premios: ['Remera “azul”', 'Gorra'], participantes: [{ nombre: 'José Ángel', chances: 2 }, { nombre: '日本語', chances: 1 }] };
+    const resultados = [{ ronda: 10, valor: HEX_A, ganador: 0 }, { ronda: 11, valor: 'cd'.repeat(32), ganador: 1 }];
+    const link = await S.codificarLink(config, resultados);
+    cierto(link.startsWith('#v1.'));
+    cierto(/^#v1\.[A-Za-z0-9_-]+$/.test(link), 'tiene que ser base64url');
+    const d = await S.decodificarLink(link);
+    igual(d.config, config);
+    igual(d.rondas, [{ ronda: 10, valor: HEX_A }, { ronda: 11, valor: 'cd'.repeat(32) }]);
+  });
+  prueba('link: un premio sin papelitos se guarda como null', async () => {
+    const link = await S.codificarLink(CONFIG_BASE, [{ ronda: null, valor: null, ganador: -1 }]);
+    igual((await S.decodificarLink(link)).rondas, [null]);
+  });
+  prueba('link: caben 110 participantes y 10 premios en un link razonable', async () => {
+    const config = { titulo: 'Gran sorteo', premios: Array.from({ length: 10 }, (_, i) => 'Premio número ' + (i + 1)),
+      participantes: Array.from({ length: 110 }, (_, i) => ({ nombre: 'Participante Apellido ' + i, chances: 1 + i % 5 })) };
+    const h = await S.huellaConfig(config);
+    const rondas = config.premios.map((_, k) => ({ ronda: 1000 + k, valor: (k.toString(16).padStart(2, '0') + 'a9').repeat(16) }));
+    const res = await S.reproducir(config, h, rondas);
+    const link = await S.codificarLink(config, res);
+    cierto(link.length < 8000, 'el link es muy largo: ' + link.length);
+    const d = await S.decodificarLink(link);
+    igual(await S.reproducir(d.config, await S.huellaConfig(d.config), d.rondas), res, 'el resultado reproducido cambió');
+  });
+  prueba('link: rechaza versión desconocida, formato raro, basura y JSON con forma incorrecta', async () => {
+    await falla(S.decodificarLink('#v2.abc'), /más nueva/);
+    await falla(S.decodificarLink('#hola'), /formato/);
+    await falla(S.decodificarLink('#v1.@@@@'), /dañado/);
+    await falla(S.decodificarLink('#v1.AAAA'), /dañado/);
+    const enc = new TextEncoder();
+    const malo = async obj => {
+      const s = new Blob([enc.encode(JSON.stringify(obj))]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      const bytes = new Uint8Array(await new Response(s).arrayBuffer());
+      let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+      return '#v1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    const ok = { t: 'T', p: ['A'], c: [['Ana', 1]], r: [] };
+    await S.decodificarLink(await malo(ok));
+    await falla(S.decodificarLink(await malo({ ...ok, c: [['Ana', 0]] })), /dañado/);
+    await falla(S.decodificarLink(await malo({ ...ok, c: [['Ana', 1.5]] })), /dañado/);
+    await falla(S.decodificarLink(await malo({ ...ok, p: [] })), /dañado/);
+    await falla(S.decodificarLink(await malo({ ...ok, r: [[1, 'xyz']] })), /dañado/);
+    await falla(S.decodificarLink(await malo({ ...ok, r: [null, null] })), /dañado/);
+    await falla(S.decodificarLink(await malo([1, 2, 3])), /dañado/);
+  });
+  prueba('link: un link que se descomprime a un tamaño enorme se rechaza', async () => {
+    const s = new Blob([new Uint8Array(5 * 1024 * 1024)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const bytes = new Uint8Array(await new Response(s).arrayBuffer());
+    let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+    await falla(S.decodificarLink('#v1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')), /demasiado grande/);
+  });
+}
+
+async function correr() {
+  const lista = document.getElementById('lista'), resumen = document.getElementById('resumen');
+  const S = document.getElementById('lib').contentWindow.Sorteo;
+  if (!S) { resumen.className = 'mal'; resumen.textContent = 'No se pudo cargar index.html?lib (¿se abrió desde un archivo local? Usá la página publicada).'; window.__resultados = { ok: 0, mal: 1, listo: true }; return; }
+  definir(S);
+  let ok = 0, mal = 0;
+  for (const [nombre, fn] of pruebas) {
+    const li = document.createElement('li');
+    li.textContent = nombre;
+    try { await fn(); li.className = 'ok'; ok++; }
+    catch (e) {
+      li.className = 'mal'; mal++;
+      const d = document.createElement('span'); d.className = 'det'; d.textContent = e.message; li.append(d);
+    }
+    lista.append(li);
+  }
+  resumen.className = mal ? 'mal' : 'ok';
+  resumen.textContent = mal ? mal + ' de ' + (ok + mal) + ' pruebas FALLARON' : 'Todas las pruebas pasaron (' + ok + ')';
+  window.__resultados = { ok, mal, listo: true };
+}
+window.__resultados = { listo: false };
+const marco = document.getElementById('lib');
+if (marco.contentDocument && marco.contentDocument.readyState === 'complete' && marco.contentWindow.Sorteo) correr();
+else marco.addEventListener('load', correr);
+</script>
+</body>
+</html>

@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1124">
+<title>Sorteo simple</title>
+<style>
+:root {
+  --bg: #0e1124; --panel: #171c3a; --panel2: #202750; --tx: #f3f5ff; --mut: #a9afd6;
+  --acc: #ffb703; --err: #ff7b7b; --warn: #ffd166; --ok: #5eead4; --borde: #2c3566;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--tx);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { min-height: 100vh; padding: 16px; }
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.contenedor { max-width: 960px; margin: 0 auto; display: grid; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--borde); border-radius: 16px; padding: 16px; }
+label { display: block; font-weight: 700; margin-bottom: 4px; }
+.ayuda { color: var(--mut); font-size: .9rem; margin-bottom: 8px; }
+input[type=text], textarea { width: 100%; background: #0b0e20; color: var(--tx); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 10px 12px; font: inherit; }
+textarea { min-height: 170px; resize: vertical; }
+.fila { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .fila { grid-template-columns: 1fr 1fr; } }
+.msgs { display: grid; gap: 10px; }
+.msgs ul { margin: 4px 0 0; padding-left: 20px; }
+.err { color: var(--err); } .warn { color: var(--warn); } .info { color: var(--mut); } .ok { color: var(--ok); }
+.resumen { font-weight: 700; }
+details summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+table { width: 100%; border-collapse: collapse; }
+td, th { padding: 4px 8px; border-bottom: 1px solid var(--borde); text-align: left; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.btn { border: 1px solid var(--borde); background: var(--panel2); border-radius: 999px; padding: 10px 18px; font-weight: 700; }
+.btn.primario { background: var(--acc); color: #1b1500; border-color: var(--acc); }
+.btn.grande { font-size: clamp(1.3rem, 5vmin, 2.2rem); padding: .6em 1.5em; font-weight: 800; }
+.acciones { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.mono { font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; font-size: .85rem; color: var(--mut); }
+
+/* Pantalla del sorteo */
+.sorteo { max-width: 1400px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (orientation: landscape) and (min-width: 700px) {
+  .sorteo { grid-template-columns: 3fr 2fr; align-items: start; }
+  .lista { max-height: calc(100vh - 32px); overflow: auto; }
+}
+.encabezado { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; justify-content: space-between; }
+.encabezado h1 { font-size: clamp(1.4rem, 4vmin, 2.4rem); }
+.escena { display: grid; gap: 14px; align-content: start; }
+.etiqueta { color: var(--mut); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: clamp(.9rem, 2.4vmin, 1.2rem); }
+.premio { font-size: clamp(1.6rem, 6.5vmin, 4rem); line-height: 1.15; overflow-wrap: anywhere; }
+.estado { min-height: 1.6em; color: var(--mut); font-size: clamp(1rem, 2.8vmin, 1.5rem); display: flex; align-items: center; gap: 10px; }
+.spinner { width: 1.1em; height: 1.1em; border: 3px solid var(--borde); border-top-color: var(--acc); border-radius: 50%; animation: gira 1s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
+.ganador { background: linear-gradient(135deg, #27306a, #3b2a6b); border: 1px solid #5a5fd0; border-radius: 20px;
+  padding: clamp(14px, 3vmin, 28px); display: grid; gap: 6px; animation: aparece .5s ease-out; }
+.ganador .quien { font-size: clamp(2rem, 9vmin, 6rem); font-weight: 800; line-height: 1.1; color: var(--acc); overflow-wrap: anywhere; }
+.ganador .quien.nadie { color: var(--mut); font-size: clamp(1.4rem, 5vmin, 3rem); }
+@keyframes aparece { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ganador { animation: none; } .spinner { animation-duration: 3s; } }
+.lista ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lista li { display: grid; grid-template-columns: 2.2em 1fr; gap: 2px 8px; padding: 8px 10px; border-radius: 10px; background: var(--panel2); }
+.lista li.actual { outline: 2px solid var(--acc); }
+.lista li .n { grid-row: span 2; color: var(--mut); font-weight: 700; align-self: center; }
+.lista li .p { overflow-wrap: anywhere; }
+.lista li .g { font-weight: 800; color: var(--acc); overflow-wrap: anywhere; }
+.lista li .g.pend { color: var(--mut); font-weight: 400; }
+.imagen img { max-width: min(100%, 360px); border-radius: 12px; border: 1px solid var(--borde); display: block; }
+.aviso-copia { color: var(--ok); min-height: 1.4em; }
+</style>
+</head>
+<body>
+<noscript>Esta página necesita JavaScript.</noscript>
+<div id="app"></div>
+
+<script>
+'use strict';
+(function () {
+
+/* =====================================================================
+   NÚCLEO (lógica pura; tests.html lo usa a través de window.Sorteo)
+   ===================================================================== */
+
+const VERSION_SEMILLA = 'sorteo-simple-v1';
+const MAX_CHANCES = 100000;       // por persona
+const MAX_PARTICIPANTES = 5000;
+const MAX_PREMIOS = 500;
+const DOS48 = 2 ** 48;
+
+const enc = new TextEncoder();
+
+/* ---------- hash ---------- */
+
+async function sha256Bytes(texto) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(texto)));
+}
+function aHex(bytes) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+async function sha256Hex(texto) { return aHex(await sha256Bytes(texto)); }
+
+/* ---------- parseo ---------- */
+
+function normalizarNombre(s) {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function parsearPremios(texto) {
+  return String(texto).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+}
+
+// Una línea por persona: "nombre;chances". Sin chances = 1. También acepta tabulador (pegado desde planillas).
+function parsearParticipantes(texto) {
+  const indice = new Map();        // nombre -> posición en participantes
+  const participantes = [];
+  const errores = [];
+  const sumados = new Map();       // nombre -> cantidad de líneas
+  String(texto).split(/\r?\n/).forEach((crudo, i) => {
+    const linea = crudo.trim();
+    if (!linea) return;
+    const nro = i + 1;
+    let corte = linea.lastIndexOf(';');
+    if (corte < 0) corte = linea.lastIndexOf('\t');
+    const nombre = (corte < 0 ? linea : linea.slice(0, corte)).replace(/\s+/g, ' ').trim();
+    const chancesTxt = (corte < 0 ? '1' : linea.slice(corte + 1)).trim().replace(',', '.');
+    const falla = motivo => errores.push({ linea: nro, texto: linea, motivo });
+    if (!nombre) return falla('Falta el nombre.');
+    if (!/^\d+(\.\d+)?$/.test(chancesTxt)) return falla('Las chances tienen que ser un número entero (ej: 3).');
+    const chances = Number(chancesTxt);
+    if (chances < 1) return falla('Las chances tienen que ser 1 o más.');
+    if (!Number.isInteger(chances)) return falla('Las chances tienen que ser un número entero, sin decimales.');
+    if (indice.has(nombre)) {
+      const p = participantes[indice.get(nombre)];
+      if (p.chances + chances > MAX_CHANCES) return falla('Con esta línea, ' + nombre + ' pasa el máximo de ' + MAX_CHANCES + ' chances.');
+      p.chances += chances;
+      sumados.set(nombre, (sumados.get(nombre) || 1) + 1);
+      return;
+    }
+    if (chances > MAX_CHANCES) return falla('El máximo es ' + MAX_CHANCES + ' chances por persona.');
+    if (participantes.length >= MAX_PARTICIPANTES) return falla('El máximo es ' + MAX_PARTICIPANTES + ' participantes.');
+    indice.set(nombre, participantes.length);
+    participantes.push({ nombre, chances });
+  });
+  // Nombres que difieren solo en mayúsculas/tildes/espacios: se tratan como personas distintas, pero se avisa.
+  const grupos = new Map();
+  for (const p of participantes) {
+    const k = normalizarNombre(p.nombre);
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(p.nombre);
+  }
+  const parecidos = [...grupos.values()].filter(g => g.length > 1);
+  return {
+    participantes, errores, parecidos,
+    sumados: [...sumados].map(([nombre, lineas]) => ({ nombre, lineas })),
+  };
+}
+
+/* ---------- huella de la configuración ---------- */
+
+function textoCanonico(config) {
+  return JSON.stringify({
+    v: 1, t: config.titulo, p: config.premios,
+    c: config.participantes.map(x => [x.nombre, x.chances]),
+  });
+}
+async function huellaConfig(config) { return sha256Hex(textoCanonico(config)); }
+
+/* ---------- azar ---------- */
+
+// semilla = SHA-256("sorteo-simple-v1" + huella + número de premio (desde 1) + valor de drand)
+function semillaPremio(huella, numeroPremio, valorDrand) {
+  return sha256Hex(VERSION_SEMILLA + huella + numeroPremio + valorDrand);
+}
+
+// Entero uniforme en [0, n) con muestreo por rechazo.
+// Cada intento: SHA-256(semilla + contador) -> primeros 6 bytes (48 bits).
+async function enteroAleatorio(semilla, n, flujo) {
+  if (!Number.isInteger(n) || n < 1 || n > DOS48) throw new RangeError('n fuera de rango: ' + n);
+  flujo = flujo || { contador: 0 };
+  const limite = Math.floor(DOS48 / n) * n;     // valores >= limite se descartan para no sesgar
+  for (;;) {
+    const bytes = await sha256Bytes(semilla + flujo.contador);
+    flujo.contador++;
+    let v = 0;
+    for (let i = 0; i < 6; i++) v = v * 256 + bytes[i];
+    if (v < limite) return v % n;
+  }
+}
+
+// Bolsa de papelitos: devuelve el índice de quien tiene el papelito sorteado, o -1 si la bolsa está vacía.
+async function elegirGanador(chances, semilla) {
+  const total = chances.reduce((a, b) => a + b, 0);
+  if (total < 1) return -1;
+  let n = await enteroAleatorio(semilla, total);
+  for (let i = 0; i < chances.length; i++) {
+    n -= chances[i];
+    if (n < 0) return i;
+  }
+  return -1; // inalcanzable
+}
+
+// Recalcula los resultados a partir de las rondas de drand. rondas[k] = {ronda, valor} | null (premio sin papelitos).
+async function reproducir(config, huella, rondas) {
+  if (rondas.length > config.premios.length) throw new Error('El link tiene más resultados que premios.');
+  const chances = config.participantes.map(p => p.chances);
+  const salida = [];
+  for (let k = 0; k < rondas.length; k++) {
+    let ronda = null, valor = null, ganador = -1;
+    if (chances.reduce((a, b) => a + b, 0) > 0) {
+      if (!rondas[k]) throw new Error('El link tiene un premio sin ronda de drand.');
+      ronda = rondas[k].ronda; valor = rondas[k].valor;
+      ganador = await elegirGanador(chances, await semillaPremio(huella, k + 1, valor));
+      chances[ganador]--;
+    }
+    salida.push({ ronda, valor, ganador });
+  }
+  return salida;
+}
+function aRondas(resultados) {
+  return resultados.map(r => (r.ronda == null ? null : { ronda: r.ronda, valor: r.valor }));
+}
+
+/* ---------- drand ---------- */
+
+const CADENA = '52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971';   // quicknet
+const ESQUEMA = 'bls-unchained-g1-rfc9380';
+const SERVIDORES = ['https://api.drand.sh', 'https://api2.drand.sh', 'https://api3.drand.sh', 'https://drand.cloudflare.com'];
+
+// La ronda r se publica en genesis + (r-1)*periodo. Ronda vigente en el instante t (segundos).
+function rondaActual(t, genesis, periodo) {
+  return Math.floor((t - genesis) / periodo) + 1;
+}
+
+async function pedirJSON(url, ms = 8000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+    if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+function validarInfo(i) {
+  if (!i || i.hash !== CADENA) throw new Error('La cadena de drand no es quicknet.');
+  if (i.schemeID !== ESQUEMA) throw new Error('El esquema de drand no es el esperado.');
+  if (!Number.isInteger(i.period) || i.period < 1 || !Number.isInteger(i.genesis_time) || i.genesis_time < 1) {
+    throw new Error('La información de drand es inválida.');
+  }
+  return i;
+}
+function validarRonda(esperada) {
+  return r => {
+    if (!r || !Number.isInteger(r.round) || r.round < 1) throw new Error('Respuesta de drand inválida.');
+    if (esperada != null && r.round !== esperada) throw new Error('drand devolvió otra ronda.');
+    if (typeof r.randomness !== 'string' || !/^[0-9a-f]{64}$/i.test(r.randomness)) throw new Error('Valor de drand inválido.');
+    return { ronda: r.round, valor: r.randomness.toLowerCase() };
+  };
+}
+
+function crearDrand(deps = {}) {
+  const pedir = deps.pedirJSON || pedirJSON;
+  const ahora = deps.ahora || (() => Date.now() / 1000);
+  const dormir = deps.dormir || (ms => new Promise(r => setTimeout(r, ms)));
+  const servidores = deps.servidores || SERVIDORES;
+
+  // Prueba los servidores en orden; devuelve la primera respuesta que pasa la validación.
+  async function probar(ruta, validar) {
+    let ultimo;
+    for (const s of servidores) {
+      try { return validar(await pedir(s + '/' + CADENA + ruta)); } catch (e) { ultimo = e; }
+    }
+    throw ultimo || new Error('No hay servidores de drand configurados.');
+  }
+
+  // Devuelve {ronda, valor} de la primera ronda publicada después de este instante.
+  async function siguienteRonda(avisar = () => {}) {
+    avisar({ fase: 'consultando' });
+    const info = await probar('/info', validarInfo);
+    const actual = rondaActual(ahora(), info.genesis_time, info.period);
+    // Control del reloj de la tablet: si difiere mucho de lo que dice drand, la ronda elegida sería incorrecta.
+    let ultima = null;
+    try { ultima = await probar('/public/latest', validarRonda(null)); } catch (e) { /* se sigue sin el control */ }
+    if (ultima && Math.abs(ultima.ronda - actual) > 2) {
+      throw new Error('El reloj de este dispositivo está desfasado respecto de drand. Corregí la hora y probá de nuevo.');
+    }
+    const objetivo = actual + 1;
+    const publicacion = info.genesis_time + (objetivo - 1) * info.period;
+    while (ahora() < publicacion) {
+      avisar({ fase: 'esperando', ronda: objetivo, falta: publicacion - ahora() });
+      await dormir(Math.min(500, Math.max(50, (publicacion - ahora()) * 1000)));
+    }
+    const limite = ahora() + 40;
+    for (;;) {
+      avisar({ fase: 'buscando', ronda: objetivo });
+      try { return await probar('/public/' + objetivo, validarRonda(objetivo)); }
+      catch (e) {
+        if (ahora() > limite) throw new Error('drand no publicó la ronda ' + objetivo + ' a tiempo (' + e.message + ').');
+      }
+      await dormir(700);
+    }
+  }
+  return { siguienteRonda };
+}
+
+/* ---------- link único: #v1.<json deflate-raw en base64url> ---------- */
+
+async function recolectar(stream, tope) {
+  const lector = stream.getReader();
+  const partes = []; let total = 0;
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    total += value.length;
+    if (total > tope) { try { await lector.cancel(); } catch (e) {} throw new Error('El link es demasiado grande.'); }
+    partes.push(value);
+  }
+  const out = new Uint8Array(total); let o = 0;
+  for (const p of partes) { out.set(p, o); o += p.length; }
+  return out;
+}
+async function comprimir(texto) {
+  const s = new Blob([enc.encode(texto)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  return recolectar(s, 4 * 1024 * 1024);
+}
+async function descomprimir(bytes) {
+  const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new TextDecoder('utf-8', { fatal: true }).decode(await recolectar(s, 2 * 1024 * 1024));
+}
+function aBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function deBase64Url(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+}
+
+async function codificarLink(config, resultados) {
+  const carga = {
+    t: config.titulo, p: config.premios,
+    c: config.participantes.map(x => [x.nombre, x.chances]),
+    r: aRondas(resultados).map(x => (x ? [x.ronda, x.valor] : null)),
+  };
+  return '#v1.' + aBase64Url(await comprimir(JSON.stringify(carga)));
+}
+
+function validarCarga(c) {
+  const mal = () => { throw new Error('El link está dañado o incompleto.'); };
+  if (!c || typeof c !== 'object') mal();
+  if (typeof c.t !== 'string' || c.t.length > 200) mal();
+  if (!Array.isArray(c.p) || c.p.length < 1 || c.p.length > MAX_PREMIOS || !c.p.every(x => typeof x === 'string' && x.trim() && x.length <= 300)) mal();
+  if (!Array.isArray(c.c) || c.c.length < 1 || c.c.length > MAX_PARTICIPANTES) mal();
+  for (const x of c.c) {
+    if (!Array.isArray(x) || x.length !== 2 || typeof x[0] !== 'string' || !x[0].trim() || x[0].length > 300) mal();
+    if (!Number.isInteger(x[1]) || x[1] < 1 || x[1] > MAX_CHANCES) mal();
+  }
+  if (!Array.isArray(c.r) || c.r.length > c.p.length) mal();
+  for (const x of c.r) {
+    if (x === null) continue;
+    if (!Array.isArray(x) || x.length !== 2 || !Number.isInteger(x[0]) || x[0] < 1 || typeof x[1] !== 'string' || !/^[0-9a-f]{64}$/.test(x[1])) mal();
+  }
+  return c;
+}
+
+// Devuelve {config, rondas}. Lanza Error con mensaje en español si el link no sirve.
+async function decodificarLink(fragmento) {
+  const f = String(fragmento).replace(/^#/, '');
+  if (!/^v\d+\./.test(f)) throw new Error('El link no tiene el formato esperado.');
+  if (!f.startsWith('v1.')) throw new Error('Este link es de una versión más nueva de la página.');
+  let carga;
+  try { carga = JSON.parse(await descomprimir(deBase64Url(f.slice(3)))); }
+  catch (e) { throw new Error(e && /demasiado grande/.test(e.message) ? e.message : 'El link está dañado o incompleto.'); }
+  validarCarga(carga);
+  return {
+    config: { titulo: carga.t, premios: carga.p, participantes: carga.c.map(([nombre, chances]) => ({ nombre, chances })) },
+    rondas: carga.r.map(x => (x ? { ronda: x[0], valor: x[1] } : null)),
+  };
+}
+
+window.Sorteo = {
+  VERSION_SEMILLA, CADENA, ESQUEMA, SERVIDORES, MAX_CHANCES,
+  sha256Hex, normalizarNombre, parsearPremios, parsearParticipantes, textoCanonico, huellaConfig,
+  semillaPremio, enteroAleatorio, elegirGanador, reproducir, aRondas,
+  rondaActual, crearDrand, codificarLink, decodificarLink,
+};
+
+/* =====================================================================
+   INTERFAZ (no se inicia con ?lib, que es lo que usa tests.html)
+   ===================================================================== */
+
+if (new URLSearchParams(location.search).has('lib')) return;
+
+const app = document.getElementById('app');
+
+function h(tag, attrs, ...hijos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of hijos.flat()) if (c != null && c !== false) el.append(c);
+  return el;
+}
+
+const drand = crearDrand();
+const estado = {
+  pantalla: 'editor',          // 'editor' | 'sorteo'
+  borrador: { titulo: '', premios: '', participantes: '' },
+  config: null, huella: '', resultados: [],
+  ocupado: false, mensaje: '', error: '', copiado: '',
+  imagen: null,                // { url, blob }
+};
+let refMensaje = null;
+
+/* ---------- editor ---------- */
+
+function analizar(b) {
+  const premios = parsearPremios(b.premios);
+  const r = parsearParticipantes(b.participantes);
+  const total = r.participantes.reduce((a, p) => a + p.chances, 0);
+  const errores = [], avisos = [], notas = [];
+  if (premios.length > MAX_PREMIOS) errores.push({ titulo: 'Hay demasiados premios (máximo ' + MAX_PREMIOS + ').' });
+  if (r.errores.length) errores.push({ titulo: 'Corregí estas líneas de participantes:', items: r.errores.map(e => 'Línea ' + e.linea + ' (“' + e.texto + '”): ' + e.motivo) });
+  if (r.parecidos.length) avisos.push({ titulo: 'Nombres que parecen repetidos pero están escritos distinto (se cuentan como personas distintas):', items: r.parecidos.map(g => g.join('  /  ')) });
+  if (premios.length && total && premios.length > total) avisos.push({ titulo: 'Hay más premios (' + premios.length + ') que papelitos (' + total + '): los últimos ' + (premios.length - total) + ' van a quedar sin ganador.' });
+  if (r.sumados.length) notas.push({ titulo: 'Nombres repetidos: se sumaron sus chances.', items: r.sumados.map(s => s.nombre + ' (' + s.lineas + ' líneas)') });
+  const listo = !errores.length && premios.length > 0 && r.participantes.length > 0;
+  const falta = premios.length === 0 ? 'Cargá al menos un premio.' : r.participantes.length === 0 ? 'Cargá al menos un participante.' : '';
+  return { premios, participantes: r.participantes, total, errores, avisos, notas, listo, falta };
+}
+
+function listaMsgs(grupos, clase) {
+  return grupos.map(g => h('div', { class: clase },
+    h('strong', null, g.titulo),
+    g.items ? h('ul', null, g.items.map(t => h('li', null, t))) : null));
+}
+
+function mostrarEditor() {
+  estado.pantalla = 'editor';
+  app.replaceChildren();
+  const b = estado.borrador;
+  const inTitulo = h('input', { type: 'text', id: 'titulo', maxlength: '80', placeholder: 'Sorteo de …', autocomplete: 'off' });
+  const taPremios = h('textarea', { id: 'premios', placeholder: 'Premio 1\nPremio 2\nPremio 3', spellcheck: 'false' });
+  const taPart = h('textarea', { id: 'participantes', placeholder: 'Ana Pérez;3\nLuis Gómez;1\nMaría López;2', spellcheck: 'false' });
+  inTitulo.value = b.titulo; taPremios.value = b.premios; taPart.value = b.participantes;
+  const msgs = h('div', { class: 'msgs', 'aria-live': 'polite' });
+  const resumen = h('p', { class: 'resumen' });
+  const tbody = h('tbody');
+  const detalle = h('details', null,
+    h('summary', null, 'Probabilidad de cada persona (para el primer premio)'),
+    h('table', null, h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', { class: 'num' }, 'Chances'), h('th', { class: 'num' }, 'Probabilidad'))), tbody));
+  const btnEmpezar = h('button', { class: 'btn primario grande', id: 'empezar', type: 'button', onclick: empezar }, 'Empezar');
+  const falta = h('span', { class: 'info' });
+
+  function actualizar() {
+    b.titulo = inTitulo.value; b.premios = taPremios.value; b.participantes = taPart.value;
+    const a = analizar(b);
+    resumen.textContent = a.participantes.length + ' participantes · ' + a.total + ' papelitos · ' + a.premios.length + ' premios';
+    msgs.replaceChildren(...listaMsgs(a.errores, 'err'), ...listaMsgs(a.avisos, 'warn'), ...listaMsgs(a.notas, 'info'));
+    tbody.replaceChildren(...a.participantes.map(p => h('tr', null,
+      h('td', null, p.nombre), h('td', { class: 'num' }, String(p.chances)),
+      h('td', { class: 'num' }, (p.chances / a.total * 100).toFixed(2).replace('.', ',') + ' %'))));
+    btnEmpezar.disabled = !a.listo;
+    falta.textContent = a.falta || (a.errores.length ? 'Corregí los errores para poder empezar.' : '');
+  }
+  for (const el of [inTitulo, taPremios, taPart]) el.addEventListener('input', actualizar);
+
+  app.append(h('div', { class: 'contenedor' },
+    h('h1', null, 'Sorteo simple'),
+    h('div', { class: 'panel' },
+      h('label', { for: 'titulo' }, 'Título (opcional)'), inTitulo),
+    h('div', { class: 'fila' },
+      h('div', { class: 'panel' },
+        h('label', { for: 'premios' }, 'Premios'),
+        h('p', { class: 'ayuda' }, 'Uno por línea. El orden de la lista es el orden del sorteo.'), taPremios),
+      h('div', { class: 'panel' },
+        h('label', { for: 'participantes' }, 'Participantes'),
+        h('p', { class: 'ayuda' }, 'Uno por línea: nombre;chances. Sin chances vale 1. Si un nombre se repite, se suman las chances.'), taPart)),
+    h('div', { class: 'panel' }, resumen, msgs, detalle),
+    h('div', { class: 'acciones' }, btnEmpezar, falta)));
+  actualizar();
+}
+
+async function empezar() {
+  const a = analizar(estado.borrador);
+  if (!a.listo) return;
+  estado.config = {
+    titulo: estado.borrador.titulo.replace(/\s+/g, ' ').trim() || 'Sorteo',
+    premios: a.premios, participantes: a.participantes,
+  };
+  estado.huella = await huellaConfig(estado.config);
+  estado.resultados = []; estado.error = ''; estado.mensaje = ''; estado.imagen = null; estado.copiado = '';
+  await actualizarLink();
+  mostrarSorteo();
+}
+
+/* ---------- link ---------- */
+
+async function actualizarLink() {
+  const token = await codificarLink(estado.config, estado.resultados);
+  history.replaceState(null, '', location.pathname + location.search + token);
+}
+
+async function cargarDesdeLink() {
+  const frag = location.hash;
+  if (!frag || frag === '#') return false;
+  try {
+    const { config, rondas } = await decodificarLink(frag);
+    const huella = await huellaConfig(config);
+    const resultados = await reproducir(config, huella, rondas);
+    Object.assign(estado, { config, huella, resultados, error: '', mensaje: '', imagen: null, copiado: '', ocupado: false });
+    mostrarSorteo();
+    return true;
+  } catch (e) {
+    estado.errorLink = e.message;
+    return false;
+  }
+}
+
+/* ---------- sorteo ---------- */
+
+function textoProgreso(p) {
+  if (p.fase === 'consultando') return 'Consultando drand…';
+  if (p.fase === 'esperando') return 'Esperando la ronda ' + p.ronda + ' de drand… ' + Math.ceil(p.falta) + ' s';
+  return 'Buscando la ronda ' + p.ronda + ' de drand…';
+}
+function fijarMensaje(t) {
+  estado.mensaje = t;
+  if (refMensaje) refMensaje.lastChild.textContent = t;
+}
+
+async function sacarPremio() {
+  if (estado.pantalla !== 'sorteo' || estado.ocupado) return;
+  const k = estado.resultados.length;
+  if (k >= estado.config.premios.length) return;
+  estado.ocupado = true; estado.error = ''; estado.mensaje = 'Consultando drand…';
+  mostrarSorteo();
+  try {
+    const previas = aRondas(estado.resultados);
+    const hayPapelitos = estado.resultados.reduce((a, r) => a + (r.ganador >= 0 ? 1 : 0), 0)
+      < estado.config.participantes.reduce((a, p) => a + p.chances, 0);
+    let nueva = null;
+    if (hayPapelitos) nueva = await drand.siguienteRonda(p => fijarMensaje(textoProgreso(p)));
+    estado.resultados = await reproducir(estado.config, estado.huella, [...previas, nueva]);
+    await actualizarLink();
+  } catch (e) {
+    estado.error = e.message || String(e);
+  } finally {
+    estado.ocupado = false;
+    mostrarSorteo();
+  }
+}
+
+function nombreGanador(i) { return i >= 0 ? estado.config.participantes[i].nombre : null; }
+
+function mostrarSorteo() {
+  estado.pantalla = 'sorteo';
+  const { config, resultados, huella } = estado;
+  const k = resultados.length, n = config.premios.length, terminado = k >= n;
+  app.replaceChildren();
+
+  const ultimo = k > 0 ? resultados[k - 1] : null;
+  refMensaje = h('p', { class: 'estado', 'aria-live': 'polite' }, h('span', { class: 'spinner' }), estado.mensaje);
+
+  const escena = h('section', { class: 'escena' },
+    h('p', { class: 'etiqueta' }, terminado ? 'Sorteo terminado' : 'Premio ' + (k + 1) + ' de ' + n),
+    h('h2', { class: 'premio' }, terminado ? '¡Gracias por participar!' : config.premios[k]),
+    estado.ocupado ? refMensaje : null,
+    !estado.ocupado && !terminado ? h('div', { class: 'acciones' },
+      h('button', { class: 'btn primario grande', type: 'button', id: 'sacar', onclick: sacarPremio }, 'Sacar premio'),
+      h('span', { class: 'info' }, 'o barra espaciadora')) : null,
+    estado.error ? h('div', { class: 'panel err', role: 'alert' }, h('strong', null, 'No se pudo sacar el premio. '), estado.error, ' Podés volver a intentarlo.') : null,
+    ultimo && !estado.ocupado ? h('div', { class: 'ganador' },
+      h('p', { class: 'etiqueta' }, 'Premio ' + k + ': ' + config.premios[k - 1]),
+      ultimo.ganador >= 0
+        ? h('p', { class: 'quien' }, nombreGanador(ultimo.ganador))
+        : h('p', { class: 'quien nadie' }, 'Sin ganador (se terminaron los papelitos)'),
+      ultimo.ronda != null ? h('p', { class: 'mono' }, 'drand ronda ' + ultimo.ronda) : null) : null,
+    terminado ? h('div', { class: 'acciones' },
+      h('button', { class: 'btn primario', type: 'button', onclick: generarImagen }, 'Generar imagen')) : null,
+    estado.imagen ? panelImagen() : null,
+    h('div', { class: 'acciones' },
+      h('button', { class: 'btn', type: 'button', onclick: copiarLink }, 'Copiar link'),
+      h('button', { class: 'btn', type: 'button', onclick: nuevoSorteo }, 'Nuevo sorteo'),
+      h('span', { class: 'aviso-copia', 'aria-live': 'polite' }, estado.copiado)),
+    h('details', null, h('summary', null, 'Huella de la configuración'), h('p', { class: 'mono' }, huella)));
+
+  const lista = h('section', { class: 'panel lista' },
+    h('h3', null, 'Premios'),
+    h('ol', null, config.premios.map((p, i) => {
+      const r = resultados[i];
+      const g = r ? (r.ganador >= 0 ? nombreGanador(r.ganador) : 'Sin ganador') : '—';
+      return h('li', { class: i === k && !terminado ? 'actual' : '' },
+        h('span', { class: 'n' }, String(i + 1)),
+        h('span', { class: 'p' }, p),
+        h('span', { class: 'g' + (r && r.ganador >= 0 ? '' : ' pend') }, g));
+    })));
+
+  app.append(h('div', { class: 'sorteo' },
+    h('header', { class: 'encabezado' }, h('h1', null, config.titulo), h('span', { class: 'mono' }, 'huella ' + huella.slice(0, 8) + '…' + huella.slice(-4))),
+    escena, lista));
+}
+
+function nuevoSorteo() {
+  if (estado.ocupado) return;
+  if (!confirm('¿Empezar un sorteo nuevo? El link actual sigue sirviendo si lo copiaste.')) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  estado.config = null; estado.resultados = []; estado.imagen = null; estado.error = ''; estado.copiado = '';
+  mostrarEditor();
+}
+
+async function copiarLink() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    estado.copiado = 'Link copiado.';
+  } catch (e) {
+    window.prompt('Copiá el link:', location.href);
+    estado.copiado = '';
+  }
+  mostrarSorteo();
+}
+
+/* ---------- imagen 9:16 ---------- */
+
+function rectRedondeado(ctx, x, y, w, h2, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h2, r);
+  ctx.arcTo(x + w, y + h2, x, y + h2, r);
+  ctx.arcTo(x, y + h2, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+// Elige el tamaño más grande (entre tam y min) que entra en ancho; si ni así entra, corta con “…”.
+function ajustar(ctx, texto, ancho, peso, tam, min) {
+  const fam = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  for (let t = Math.round(tam); t >= min; t -= 2) {
+    ctx.font = peso + ' ' + t + 'px ' + fam;
+    if (ctx.measureText(texto).width <= ancho) return texto;
+  }
+  ctx.font = peso + ' ' + min + 'px ' + fam;
+  let s = texto;
+  while (s.length > 1 && ctx.measureText(s + '…').width > ancho) s = s.slice(0, -1);
+  return s + '…';
+}
+
+function dibujarImagen(config, resultados, huella) {
+  const W = 1080, H = 1920;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  const fondo = ctx.createLinearGradient(0, 0, W, H);
+  fondo.addColorStop(0, '#0e1124'); fondo.addColorStop(1, '#2a1b5e');
+  ctx.fillStyle = fondo; ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffb703';
+  ctx.fillText(ajustar(ctx, 'RESULTADOS', W - 160, '800', 44, 30), W / 2, 150);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(ajustar(ctx, config.titulo, W - 160, '800', 92, 44), W / 2, 270);
+
+  const n = config.premios.length;
+  const cols = n > 12 ? 2 : 1, filas = Math.ceil(n / cols);
+  const margen = 60, hueco = 24, base = 1740;
+  const colW = (W - 2 * margen - (cols - 1) * hueco) / cols;
+  const altoFila = Math.min(190, (base - 340) / filas);
+  const top = 340 + Math.min(200, (base - 340 - filas * altoFila) / 2);   // centra el bloque si hay pocos premios
+  const alto = altoFila - 12;
+  ctx.textAlign = 'left';
+  config.premios.forEach((premio, i) => {
+    const c = Math.floor(i / filas), f = i % filas;
+    const x = margen + c * (colW + hueco), y = top + f * altoFila;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    rectRedondeado(ctx, x, y, colW, alto, 18); ctx.fill();
+    const r = resultados[i];
+    const ancho = colW - 48;
+    ctx.fillStyle = '#a9afd6';
+    ctx.fillText(ajustar(ctx, (i + 1) + '. ' + premio, ancho, '600', Math.min(34, Math.max(20, alto * 0.24)), 16), x + 24, y + alto * 0.38);
+    const nombre = r && r.ganador >= 0 ? config.participantes[r.ganador].nombre : (r ? 'Sin ganador' : '—');
+    ctx.fillStyle = r && r.ganador >= 0 ? '#ffb703' : '#a9afd6';
+    ctx.fillText(ajustar(ctx, nombre, ancho, '800', Math.min(64, Math.max(26, alto * 0.38)), 18), x + 24, y + alto * 0.82);
+  });
+
+  ctx.textAlign = 'center'; ctx.fillStyle = '#a9afd6';
+  ctx.fillText(ajustar(ctx, 'Sorteo con azar verificable (drand quicknet)', W - 160, '500', 30, 20), W / 2, 1810);
+  ctx.fillText(ajustar(ctx, 'huella ' + huella.slice(0, 16), W - 160, '500', 28, 18), W / 2, 1858);
+  return cv;
+}
+
+async function generarImagen() {
+  try {
+    const cv = dibujarImagen(estado.config, estado.resultados, estado.huella);
+    const blob = await new Promise((ok, mal) => cv.toBlob(b => (b ? ok(b) : mal(new Error('No se pudo crear la imagen.'))), 'image/png'));
+    if (estado.imagen) URL.revokeObjectURL(estado.imagen.url);
+    estado.imagen = { url: URL.createObjectURL(blob), blob };
+    estado.error = '';
+  } catch (e) { estado.error = e.message; }
+  mostrarSorteo();
+}
+
+function panelImagen() {
+  const archivo = new File([estado.imagen.blob], 'sorteo.png', { type: 'image/png' });
+  const puedeCompartir = !!(navigator.canShare && navigator.share && navigator.canShare({ files: [archivo] }));
+  return h('div', { class: 'imagen panel' },
+    h('img', { src: estado.imagen.url, alt: 'Imagen con los resultados del sorteo' }),
+    h('div', { class: 'acciones' },
+      h('a', { class: 'btn primario', href: estado.imagen.url, download: 'sorteo.png', role: 'button' }, 'Descargar'),
+      puedeCompartir ? h('button', { class: 'btn', type: 'button', onclick: () => navigator.share({ files: [archivo], title: estado.config.titulo }).catch(() => {}) }, 'Compartir') : null));
+}
+
+/* ---------- arranque ---------- */
+
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || estado.pantalla !== 'sorteo') return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|SUMMARY|A)$/.test(t.tagName))) return;
+  e.preventDefault();
+  if (t && t.tagName === 'BUTTON') t.blur();   // evita que el soltar de la barra “apriete” el botón enfocado
+  sacarPremio();
+});
+
+window.addEventListener('hashchange', async () => {
+  if (estado.ocupado) return;
+  if (!(await cargarDesdeLink()) && estado.pantalla === 'sorteo' && !location.hash) mostrarEditor();
+});
+
+(async function iniciar() {
+  const ok = await cargarDesdeLink();
+  if (!ok) {
+    mostrarEditor();
+    if (estado.errorLink) app.firstChild.prepend(h('div', { class: 'panel err', role: 'alert' }, estado.errorLink));
+  }
+})();
+
+})();
+</script>
+</body>
+</html>

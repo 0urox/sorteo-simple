@@ -17,4 +17,5 @@ Plan validado. Primera versión programada (sin dependencias):
 - `tests.html`: pruebas del núcleo en el navegador (abrir la página publicada; no sirve desde un archivo local porque usa un iframe).
 - Botón "Sortear los N que faltan": corre los premios restantes uno atrás del otro, cada uno con su propia ronda de drand (mismo algoritmo y mismo link `v1` que sacarlos de a uno). Pide confirmación, tiene "Detener", y ante un error conserva lo ya sorteado. Pensado sobre todo para probar rápido.
 - Simulación estadística del algoritmo: plan aprobado en `docs/plan-simulacion-estadistica.md`, todavía sin implementar (va solo en `tests.html`).
+- Mejoras opcionales (huella visible en el editor y borrador guardado): plan en `docs/plan-huella-y-borrador.md`, propuesto y en revisión por Dimasti, sin implementar. Nota: la huella publicada antes fija los datos, pero no impide repetir el sorteo con los mismos datos.
 - Probado en GitHub Pages (rama `claude/eager-cannon-an10x6`, carpeta raíz): la conexión con drand real anda. Pendiente de probar en la tablet: `CompressionStream` y Web Share, y cómo se ve en Google Meet.
